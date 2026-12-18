@@ -12,6 +12,7 @@
 
 import { safeFetch } from '../safe-fetch';
 import { ApiError } from '../errors';
+import { btch } from '../btch';
 import type { ExtractedMedia } from '../types';
 
 const BROWSER_UA =
@@ -62,7 +63,7 @@ function extractJsonObject(input: string): string | null {
 
     if (inString) {
       if (escaped) escaped = false;
-      else if (ch === '\\\\') escaped = true;
+      else if (ch === '\\') escaped = true;
       else if (ch === '"') inString = false;
       continue;
     }
@@ -145,7 +146,22 @@ function parseMediaItems(html: string): IgItem[] {
 }
 
 export async function fetchInstagramMedia(rawUrl: string): Promise<ExtractedMedia> {
-  const shortcode = instagramShortcode(rawUrl);
+  let shortcode = instagramShortcode(rawUrl);
+
+  // Resolve link share baru IG (/share/r/... atau /share/p/...) untuk dapat shortcode aslinya.
+  if (!shortcode) {
+    try {
+      const headRes = await safeFetch(rawUrl, {
+        timeoutMs: 12000,
+        headers: { 'User-Agent': BROWSER_UA },
+      });
+      shortcode = instagramShortcode(headRes.url);
+      await headRes.body?.cancel();
+    } catch {
+      // Lanjut ke validasi di bawah
+    }
+  }
+
   if (!shortcode) {
     throw new ApiError('INVALID_URL', 'Link Instagram-nya ga dikenali.');
   }
@@ -193,10 +209,25 @@ export async function fetchInstagramMedia(rawUrl: string): Promise<ExtractedMedi
         continue;
       }
 
-      // Utamakan video; kalau carousel, ambil video pertama, kalau tidak ada ambil gambar pertama.
-      const video = items.find((i) => i.isVideo);
-      const chosen = video ?? items[0];
+      // Kalau semua item gambar & lebih dari 1, kembalikan sebagai slideshow/carousel.
+      const videos = items.filter((i) => i.isVideo);
+      const images = items.filter((i) => !i.isVideo);
 
+      if (videos.length === 0 && images.length > 1) {
+        return {
+          title: 'Instagram carousel',
+          thumbnail: images[0].mediaUrl,
+          downloadUrl: images[0].mediaUrl,
+          images: images.map((i) => i.mediaUrl),
+          quality: 'UNKNOWN',
+          qualityNote: `${images.length} foto carousel`,
+          mediaType: 'slideshow',
+          source: 'instagram',
+        };
+      }
+
+      // Utamakan video; kalau carousel campur, ambil video pertama, kalau tidak ada ambil gambar pertama.
+      const chosen = videos[0] ?? items[0];
       const isVideo = chosen.isVideo;
       const total = items.length;
 
@@ -212,6 +243,26 @@ export async function fetchInstagramMedia(rawUrl: string): Promise<ExtractedMedi
     } catch (err) {
       lastError = err;
     }
+  }
+
+  // Fallback btch igdl saat scraping langsung diblokir IG / minta login.
+  try {
+    const res = await btch('igdl', rawUrl);
+    const list = Array.isArray(res) ? res : Array.isArray(res?.result) ? res.result : [];
+    const first = list.find((item: any) => typeof item?.url === 'string' && item.url.startsWith('http'));
+    if (first) {
+      const isImg = /\.(jpe?g|png|webp)(\?|$)/i.test(first.url);
+      return {
+        title: isImg ? 'Instagram foto' : 'Instagram video',
+        thumbnail: typeof first.thumbnail === 'string' ? first.thumbnail : undefined,
+        downloadUrl: first.url,
+        quality: 'UNKNOWN',
+        mediaType: isImg ? 'image' : 'video',
+        source: 'btch',
+      };
+    }
+  } catch (err) {
+    console.warn('[eri] fallback btch igdl gagal:', err instanceof Error ? err.message : err);
   }
 
   const detail = lastError instanceof Error ? lastError.message : 'tidak diketahui';

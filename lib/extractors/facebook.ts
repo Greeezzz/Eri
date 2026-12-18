@@ -1,5 +1,6 @@
 import { safeFetch } from '../safe-fetch';
 import { ApiError } from '../errors';
+import { btch } from '../btch';
 import type { ExtractedMedia } from '../types';
 
 const BROWSER_UA =
@@ -89,17 +90,20 @@ export async function extractFacebook(rawUrl: string): Promise<ExtractedMedia> {
 
       const html = await res.text();
 
-      const hdMatch = html.match(/"browser_native_hd_url":"([^"]+)"/);
-      const sdMatch = html.match(/"browser_native_sd_url":"([^"]+)"/);
+      const hdMatch =
+        html.match(/"browser_native_hd_url":"([^"]+)"/) ||
+        html.match(/"playable_url_quality_hd":"([^"]+)"/) ||
+        html.match(/"hd_src_no_ratelimit":"([^"]+)"/) ||
+        html.match(/"hd_src":"([^"]+)"/);
 
-      const hd = hdMatch ? unescapeFacebookUrl(hdMatch[1]) : null;
-      const sd = sdMatch ? unescapeFacebookUrl(sdMatch[1]) : null;
+      const sdMatch =
+        html.match(/"browser_native_sd_url":"([^"]+)"/) ||
+        html.match(/"playable_url":"([^"]+)"/) ||
+        html.match(/"sd_src_no_ratelimit":"([^"]+)"/) ||
+        html.match(/"sd_src":"([^"]+)"/);
 
-      const hdSrcMatch = !hd ? html.match(/"hd_src":"([^"]+)"/) : null;
-      const sdSrcMatch = !sd ? html.match(/"sd_src":"([^"]+)"/) : null;
-
-      const finalHd = hd || (hdSrcMatch ? unescapeFacebookUrl(hdSrcMatch[1]) : null);
-      const finalSd = sd || (sdSrcMatch ? unescapeFacebookUrl(sdSrcMatch[1]) : null);
+      const finalHd = hdMatch ? unescapeFacebookUrl(hdMatch[1]) : null;
+      const finalSd = sdMatch ? unescapeFacebookUrl(sdMatch[1]) : null;
 
       const media = finalHd || finalSd;
       if (!media) continue;
@@ -117,6 +121,27 @@ export async function extractFacebook(rawUrl: string): Promise<ExtractedMedia> {
     } catch (err) {
       lastError = err;
     }
+  }
+
+  // Fallback btch fbdown saat scraping HTML langsung diblokir FB / pakai DASH.
+  try {
+    const res = await btch('fbdown', rawUrl);
+    const data = res?.result ?? res;
+    const hd = typeof data?.HD === 'string' ? data.HD : typeof data?.hd === 'string' ? data.hd : null;
+    const sd = typeof data?.Normal_video === 'string' ? data.Normal_video : typeof data?.sd === 'string' ? data.sd : null;
+    const media = hd || sd;
+    if (media && /^https?:\/\//i.test(media)) {
+      return {
+        title: 'Facebook video',
+        downloadUrl: media,
+        quality: hd ? 'HD' : 'SD',
+        qualityNote: hd ? 'resolusi HD' : 'kualitas standar',
+        mediaType: 'video',
+        source: 'btch',
+      };
+    }
+  } catch (err) {
+    console.warn('[eri] fallback btch fbdown gagal:', err instanceof Error ? err.message : err);
   }
 
   const detail = lastError instanceof Error ? lastError.message : 'tidak diketahui';

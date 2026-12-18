@@ -36,13 +36,27 @@ export async function GET(request: Request) {
       throw new ApiError('UPSTREAM_FAILED', 'Sumbernya ga ngasih file yang bisa diambil.');
     }
 
-    const filename = sanitizeFilename(media.title, media.mediaType === 'image' ? 'jpg' : 'mp4');
+    const ext = media.mediaType === 'video' ? 'mp4' : 'jpg';
+    const filename = sanitizeFilename(media.title, ext);
+
+    const images =
+      media.images && media.images.length > 0
+        ? media.images.map((imgUrl, idx) => {
+            const slideName = sanitizeFilename(`${media.title}-${idx + 1}`, 'jpg');
+            return {
+              previewUrl: signMediaUrl('thumb', imgUrl),
+              downloadUrl: signMediaUrl('video', imgUrl, slideName),
+              filename: slideName,
+            };
+          })
+        : undefined;
 
     const payload: DownloadPayload = {
       platform: detected.platform,
       title: media.title,
       thumbnail: media.thumbnail ? signMediaUrl('thumb', media.thumbnail) : null,
       downloadUrl: signMediaUrl('video', media.downloadUrl, filename),
+      images,
       quality: media.quality,
       qualityNote: media.qualityNote,
       mediaType: media.mediaType,

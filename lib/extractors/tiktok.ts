@@ -39,6 +39,29 @@ export async function extractTikTok(url: string): Promise<ExtractedMedia> {
 
     const body = res.data as any;
     if (body && body.code === 0 && body.data) {
+      // TikTok Photo Mode / Slideshow: TikWM mengembalikan daftar gambar di `images`.
+      const rawImages = Array.isArray(body.data.images)
+        ? body.data.images
+            .map((item: unknown) => absolute(firstString(item)))
+            .filter((u: string | undefined): u is string => Boolean(u))
+        : [];
+
+      if (rawImages.length > 0) {
+        return {
+          title: String(body.data.title || 'TikTok foto').trim() || 'TikTok foto',
+          thumbnail: absolute(firstString(body.data.cover) || firstString(body.data.origin_cover)) || rawImages[0],
+          downloadUrl: rawImages[0],
+          images: rawImages,
+          quality: 'HD',
+          qualityNote:
+            rawImages.length > 1
+              ? `${rawImages.length} slide gambar TikTok`
+              : 'foto TikTok kualitas asli',
+          mediaType: rawImages.length > 1 ? 'slideshow' : 'image',
+          source: 'tikwm',
+        };
+      }
+
       const hd = firstString(body.data.hdplay);
       const sd = firstString(body.data.play);
 
@@ -68,9 +91,31 @@ export async function extractTikTok(url: string): Promise<ExtractedMedia> {
     console.warn('[eri] TikWM gagal, coba fallback btch:', msg);
   }
 
-  // 2. Fallback btch ttdl: `video` berupa array, ambil elemen pertama yang string.
+  // 2. Fallback btch ttdl: cek images dulu untuk slideshow, baru video.
   try {
     const res = await btch('ttdl', url);
+    const rawImages = Array.isArray(res?.images)
+      ? res.images
+          .map((item: unknown) => absolute(firstString(item)))
+          .filter((u: string | undefined): u is string => Boolean(u))
+      : [];
+
+    if (rawImages.length > 0) {
+      return {
+        title: String(res?.title || 'TikTok foto').trim() || 'TikTok foto',
+        thumbnail: absolute(firstString(res?.thumbnail) || firstString(res?.cover)) || rawImages[0],
+        downloadUrl: rawImages[0],
+        images: rawImages,
+        quality: 'UNKNOWN',
+        qualityNote:
+          rawImages.length > 1
+            ? `${rawImages.length} slide gambar TikTok`
+            : 'foto TikTok',
+        mediaType: rawImages.length > 1 ? 'slideshow' : 'image',
+        source: 'btch',
+      };
+    }
+
     const media = firstString(res?.hdplay) || firstString(res?.video) || firstString(res?.play);
     if (media) {
       return {

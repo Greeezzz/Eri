@@ -1,27 +1,5 @@
 import type { Metadata } from 'next';
-import { Shippori_Mincho_B1, Zen_Kaku_Gothic_New, DotGothic16 } from 'next/font/google';
 import './eri.css';
-
-const mincho = Shippori_Mincho_B1({
-  weight: ['500', '800'],
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-mincho',
-});
-
-const gothic = Zen_Kaku_Gothic_New({
-  weight: ['500', '700'],
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-gothic',
-});
-
-const dot = DotGothic16({
-  weight: '400',
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-dot',
-});
 
 export const metadata: Metadata = {
   title: 'Eri · downloader',
@@ -36,7 +14,15 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="id" className={`${mincho.variable} ${gothic.variable} ${dot.variable}`}>
+    <html lang="id">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Shippori+Mincho+B1:wght@500;800&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap"
+        />
+      </head>
       <body>{children}</body>
     </html>
   );
