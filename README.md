@@ -21,13 +21,14 @@ Web downloader video **TikTok, Instagram, dan Facebook**. Tempel link, ambil vid
 
 ## Fitur
 
-- **Deteksi platform dari hostname**, bukan dari substring URL — `?x=tiktok.com` di domain lain tidak akan lolos.
+- **Deteksi platform dari hostname**, bukan dari substring URL: `?x=tiktok.com` di domain lain tidak akan lolos.
 - **Label kualitas jujur.** UI hanya menulis `HD` kalau sumbernya memang memberi varian HD terpisah. Kalau tidak, ditulis `SD`. Tidak ada klaim kualitas tanpa data.
+- **Dukung slideshow & carousel.** TikTok Photo Mode dan Instagram carousel bisa dipratinjau per slide, disimpan satu per satu, atau disimpan semua sekaligus.
+- **Ekstrak MP3 langsung dari video.** Tombol `simpan mp3 (dari video)` mendekode track audio asli dari file video di browser memakai Web Audio API + encoder LAME (`@breezystack/lamejs`), bukan mengambil link sound/musik terpisah dari TikTok atau Instagram.
 - **Proxy bertanda tangan.** File di-stream lewat `/api/proxy` supaya download bebas masalah CORS dan hemat memori HP (tanpa `fetch` + `blob`).
 - **Guard SSRF.** Proxy hanya menerima URL yang ditandatangani server, dan menolak alamat privat/loopback/link-local.
 - **Mobile-first.** Input dan tombol aksi terlihat tanpa scroll di layar 360×640. Target sentuh minimal 44×44 px.
 - **Aksesibilitas.** `aria-live` untuk hasil dan error, cincin fokus keyboard, `prefers-reduced-motion` dihormati.
-- **Efek kursor cuma di desktop.** Tilt dan magnetic dinonaktifkan di perangkat sentuh.
 
 ---
 
@@ -35,9 +36,9 @@ Web downloader video **TikTok, Instagram, dan Facebook**. Tempel link, ambil vid
 
 | Platform | Sumber | Label kualitas | Catatan |
 |---|---|---|---|
-| TikTok | TikWM (utama), btch-downloader (cadangan) | `HD` / `SD` dari ukuran file asli | Banyak video TikTok hanya punya satu varian; itu dilabeli `SD` |
-| Instagram | btch-downloader | `kualitas asli` | Tipe media dideteksi dari signature file, bukan dari ekstensi URL |
-| Facebook | btch-downloader | `HD` kalau HD beda dari SD, selain itu `kualitas asli` | Backend kadang mengisi `HD` dan `Normal_video` dengan URL yang sama |
+| TikTok | TikWM (utama: video HD/SD & Photo Mode slideshow), `btch` (cadangan) | `HD` / `SD` dari ukuran file asli | Banyak video TikTok hanya punya satu varian; itu dilabeli `SD` |
+| Instagram | Scrape langsung halaman embed/publik (video, foto, carousel, link `/share/`), `btch` (cadangan) | `kualitas asli` | Mencoba `/embed/captioned/` lalu halaman publik sebelum fallback ke `btch` |
+| Facebook | Scrape langsung HTML publik (HD/SD), `btch` (cadangan) | `HD` kalau HD beda dari SD, selain itu `kualitas asli` | Resolve redirect terlebih dulu lalu baca URL HD/SD dari HTML |
 
 **YouTube tidak didukung.** Library yang dipakai hanya memberi satu link 360p, dan menawarkan 360p lebih buruk daripada tidak menawarkannya. Kalau butuh YouTube, itu perlu service terpisah dengan `yt-dlp` + `ffmpeg`.
 
@@ -93,14 +94,15 @@ app/
   api/download/route.ts   orkestrator: validasi → deteksi platform → extractor → normalisasi
   api/proxy/route.ts      stream video/thumbnail (URL bertanda tangan)
   page.tsx                UI utama
-  layout.tsx              font (next/font), metadata
+  layout.tsx              Google Fonts (<link>), metadata, icon
   eri.css                 seluruh styling, token duotone
 lib/
   platform.ts             detectPlatform() via new URL()
   errors.ts               ApiError + pemetaan kode ke HTTP status
   sign.ts                 signMediaUrl() / verifyMediaSignature() (HMAC-SHA256)
   safe-fetch.ts           fetch dengan guard SSRF + validasi tiap hop redirect
-  btch.ts                 client btch-downloader dengan failover antar backend
+  btch.ts                 client btch dengan failover antar backend
+  video-to-mp3.ts         ekstraksi audio dari file video ke MP3 di browser (Web Audio API + @breezystack/lamejs)
   types.ts                tipe bersama
   extractors/
     index.ts              registry platform → extractor
@@ -151,12 +153,21 @@ Sukses (`200`):
     "downloadUrl": "/api/proxy?kind=video&u=…&exp=…&sig=…&name=…",
     "quality": "HD | SD | UNKNOWN",
     "qualityNote": "varian HD TikTok",
-    "mediaType": "video | image",
-    "source": "tikwm | btch",
-    "filename": "judul_video.mp4"
+    "mediaType": "video | image | slideshow",
+    "source": "tikwm | btch | instagram | facebook",
+    "filename": "judul_video.mp4",
+    "images": [
+      {
+        "previewUrl": "/api/proxy?kind=thumb&u=…&exp=…&sig=…",
+        "downloadUrl": "/api/proxy?kind=video&u=…&exp=…&sig=…&name=…",
+        "filename": "judul_video-1.jpg"
+      }
+    ]
   }
 }
 ```
+
+Field `images` hanya ada ketika `mediaType` berupa `slideshow` atau media memiliki daftar slide gambar.
 
 Gagal:
 
@@ -210,9 +221,10 @@ Route `/api/download` dan `/api/proxy` memakai `runtime = 'nodejs'` karena butuh
 
 ## Limitasi
 
-- **Kualitas TikTok dibatasi TikTok.** Kalau sumber hanya menyimpan satu varian 540p, tidak ada cara mengambil 1080p — bukan masalah di sisi aplikasi ini. UI akan jujur menulis `SD`.
+- **Kualitas TikTok dibatasi TikTok.** Kalau sumber hanya menyimpan satu varian 540p, tidak ada cara mengambil 1080p; ini bukan masalah di sisi aplikasi. UI akan jujur menulis `SD`.
+- **Ekstraksi MP3 berjalan di browser.** Batas ukuran video maksimal 150 MB agar memori perangkat tetap aman, dan browser harus mendukung decoding codec audio pada video tersebut.
 - **YouTube tidak ada.** Lihat [Platform yang didukung](#platform-yang-didukung).
-- **Instagram dan Facebook bergantung pada `btch-downloader`**, yang backend-nya kadang tidak stabil. Kode ini sudah punya failover antar host, tapi kalau semua host mati, tidak ada sumber cadangan.
+- **Instagram dan Facebook mencoba scraping langsung lebih dulu**, lalu memakai `btch` sebagai cadangan kalau diblokir atau butuh login. Kalau scraping gagal dan semua host `btch` mati, permintaan akan balas error.
 - **Konten privat tidak bisa diambil.** Stories dan postingan privat akan balas `NOT_FOUND`.
 
 ---

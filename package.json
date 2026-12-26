@@ -8,23 +8,18 @@
     "start": "next start"
   },
   "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
     "axios": "^1.7.9",
-    "btch-downloader": "^6.4.0",
-    "clsx": "^2.1.1",
     "lucide-react": "^0.468.0",
     "motion": "^14.10.1",
     "next": "^15.3.9",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "sonner": "^2.0.8",
-    "tailwind-merge": "^2.6.0"
+    "sonner": "^2.0.8"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4.0.0",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
-    "postcss": "^8.4.49",
-    "tailwindcss": "^4.0.0",
     "typescript": "^5.9.3"
   }
 }

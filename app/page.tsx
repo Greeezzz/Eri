@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { Toaster, toast } from 'sonner';
-import { ArrowDown, ClipboardPaste, ExternalLink, Loader2, X } from 'lucide-react';
+import { ArrowDown, ClipboardPaste, ExternalLink, Loader2, Music, X } from 'lucide-react';
+import { extractMp3FromVideo, toMp3Filename, type Mp3Progress } from '@/lib/video-to-mp3';
 
 const PLATFORMS = ['TikTok', 'Instagram', 'Facebook'] as const;
 
@@ -59,6 +60,8 @@ export default function Home() {
   const [activeSlide, setActiveSlide] = useState(0);
   const [loading, setLoading] = useState(false);
   const [downloadingAll, setDownloadingAll] = useState(false);
+  const [convertingMp3, setConvertingMp3] = useState(false);
+  const [mp3Progress, setMp3Progress] = useState<Mp3Progress | null>(null);
   const [clock, setClock] = useState('');
   const [pIdx, setPIdx] = useState(0);
   const [status, setStatus] = useState('');
@@ -66,6 +69,7 @@ export default function Home() {
   const inputRef = useRef<HTMLInputElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
   const scrollToResultRef = useRef<(() => void) | null>(null);
+  const mp3AbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     setClock(stampNow());
@@ -74,6 +78,7 @@ export default function Home() {
     return () => {
       clearInterval(t);
       clearInterval(c);
+      mp3AbortRef.current?.abort();
     };
   }, []);
 
@@ -105,6 +110,10 @@ export default function Home() {
       return;
     }
 
+    mp3AbortRef.current?.abort();
+    mp3AbortRef.current = null;
+    setConvertingMp3(false);
+    setMp3Progress(null);
     setLoading(true);
     setData(null);
     setActiveSlide(0);
@@ -173,6 +182,67 @@ export default function Home() {
     }
   }
 
+  async function handleDownloadMp3() {
+    if (!data || data.mediaType !== 'video' || convertingMp3) return;
+    const controller = new AbortController();
+    mp3AbortRef.current = controller;
+    setConvertingMp3(true);
+    setMp3Progress({ stage: 'downloading', percent: 0 });
+    setStatus('Mengunduh video untuk diambil audionya…');
+
+    try {
+      const mp3Blob = await extractMp3FromVideo(data.downloadUrl, {
+        signal: controller.signal,
+        onProgress: (p) => {
+          setMp3Progress(p);
+          if (p.stage === 'decoding') {
+            setStatus('Mengekstrak track audio dari video…');
+          } else if (p.stage === 'encoding') {
+            setStatus(
+              p.percent != null ? `Mengonversi ke MP3… ${p.percent}%` : 'Mengonversi ke MP3…',
+            );
+          }
+        },
+      });
+
+      const mp3Filename = toMp3Filename(data.filename);
+      const objectUrl = URL.createObjectURL(mp3Blob);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = mp3Filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+
+      toast.success('MP3 berhasil dibuat.');
+      setStatus(`Menyimpan ${mp3Filename}`);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      const message = err instanceof Error ? err.message : 'Gagal membuat MP3 dari video.';
+      toast.error(message);
+      setStatus(message);
+    } finally {
+      if (mp3AbortRef.current === controller) {
+        mp3AbortRef.current = null;
+      }
+      setConvertingMp3(false);
+      setMp3Progress(null);
+    }
+  }
+
+  const mp3ButtonLabel = !mp3Progress
+    ? 'menyiapkan mp3…'
+    : mp3Progress.stage === 'downloading'
+      ? mp3Progress.percent != null
+        ? `mengunduh video… ${mp3Progress.percent}%`
+        : 'mengunduh video…'
+      : mp3Progress.stage === 'decoding'
+        ? 'mengekstrak audio…'
+        : mp3Progress.percent != null
+          ? `mengonversi mp3… ${mp3Progress.percent}%`
+          : 'mengonversi mp3…';
+
   const isSlideshow = Boolean(data?.images && data.images.length > 1);
   const isImage = data?.mediaType === 'image' || isSlideshow;
   const currentSlide = isSlideshow && data?.images ? data.images[activeSlide] ?? data.images[0] : null;
@@ -182,7 +252,7 @@ export default function Home() {
   const qualityLabel = data ? QUALITY_LABEL[data.quality] ?? 'kualitas asli' : '';
 
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       <Toaster
         position="bottom-center"
         toastOptions={{
@@ -227,7 +297,7 @@ export default function Home() {
         <header className="top rise">
           <span className="brand">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/favicon.jpg" alt="" className="brand-logo" />
+            <img src="/favicon.jpg" alt="" width={20} height={20} className="brand-logo" />
             Eri <i>downloader</i>
           </span>
           <span className="top-meta" aria-hidden>
@@ -429,6 +499,27 @@ export default function Home() {
                       <ArrowDown size={24} strokeWidth={2.6} aria-hidden />
                     </a>
 
+                    {data.mediaType === 'video' && (
+                      <button
+                        type="button"
+                        className="dl-all"
+                        onClick={handleDownloadMp3}
+                        disabled={convertingMp3}
+                      >
+                        {convertingMp3 ? (
+                          <>
+                            <Loader2 size={16} className="spinning" aria-hidden />
+                            <span>{mp3ButtonLabel}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Music size={16} aria-hidden />
+                            <span>simpan mp3 (dari video)</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+
                     {isSlideshow && data.images && (
                       <button
                         type="button"
@@ -494,6 +585,6 @@ export default function Home() {
           </div>
         </div>
       </main>
-    </>
+    </MotionConfig>
   );
 }

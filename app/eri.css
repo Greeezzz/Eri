@@ -244,7 +244,7 @@ body::after {
 }
 .stamp:hover:not(:disabled) { transform: rotate(0deg) scale(1.04); background: var(--shade-1); }
 .stamp:active:not(:disabled) { transform: rotate(0) scale(.96); }
-.stamp:disabled { cursor: progress; }
+.stamp:disabled { cursor: not-allowed; }
 .stamp:disabled::after { animation: spin 1.4s linear infinite; border-style: dashed; }
 .spinning { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -476,7 +476,7 @@ body::after {
 }
 .dl-all:disabled {
   opacity: .65;
-  cursor: progress;
+  cursor: not-allowed;
 }
 
 .fallback {
@@ -566,4 +566,25 @@ body::after {
   border-radius: 50%;
   border: 1.5px solid var(--rose);
   filter: contrast(1.15) url(#duotone);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rise {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+  .scribble path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .spinning,
+  .stamp:disabled::after {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
 }
